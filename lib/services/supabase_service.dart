@@ -41,10 +41,7 @@ class SupabaseService {
   }
 
   static Future<void> updateReport(Report report) async {
-    await client
-        .from('reports')
-        .update(report.toMap())
-        .eq('id', report.id!);
+    await client.from('reports').update(report.toMap()).eq('id', report.id!);
   }
 
   static Future<void> deleteReport(String reportId) async {
@@ -84,11 +81,10 @@ class SupabaseService {
   }) async {
     // Upload to Supabase Storage
     final file = File(localPath);
-    final fileName = '$reportId/${DateTime.now().millisecondsSinceEpoch}_$orderIndex.jpg';
+    final fileName =
+        '$reportId/${DateTime.now().millisecondsSinceEpoch}_$orderIndex.jpg';
 
-    await client.storage
-        .from('report-photos')
-        .upload(fileName, file);
+    await client.storage.from('report-photos').upload(fileName, file);
 
     final storageUrl = client.storage
         .from('report-photos')
@@ -114,7 +110,13 @@ class SupabaseService {
     return ReportPhoto.fromMap(response);
   }
 
-  static Future<void> updatePhotoMetadata(String photoId, String photoType, String category, bool isFullWidth, String customLabel) async {
+  static Future<void> updatePhotoMetadata(
+    String photoId,
+    String photoType,
+    String category,
+    bool isFullWidth,
+    String customLabel,
+  ) async {
     await client
         .from('report_photos')
         .update({
@@ -130,6 +132,16 @@ class SupabaseService {
     await client
         .from('report_photos')
         .update({'caption': caption})
+        .eq('id', photoId);
+  }
+
+  static Future<void> updatePhotoLocalPath(
+    String photoId,
+    String localPath,
+  ) async {
+    await client
+        .from('report_photos')
+        .update({'local_path': localPath})
         .eq('id', photoId);
   }
 

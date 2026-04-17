@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import '../models/report_model.dart';
 import '../services/supabase_service.dart';
@@ -28,8 +29,9 @@ class ReportProvider extends ChangeNotifier {
 
   int get totalPhotos => _currentPhotos.length;
   int get photosPerPage => _currentReport?.photosPerPage ?? 8;
-  int get totalPages => totalPhotos > 0 ? (totalPhotos / photosPerPage).ceil() : 0;
-  int get maxPhotos => 18 * photosPerPage;
+  int get totalPages =>
+      totalPhotos > 0 ? (totalPhotos / photosPerPage).ceil() : 0;
+  int get maxPhotos => _currentReport?.maxPhotos ?? (12 * photosPerPage);
   double get progress => maxPhotos > 0 ? totalPhotos / maxPhotos : 0;
 
   // --- FETCHING ---
@@ -117,7 +119,13 @@ class ReportProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updatePhotoMetadata(int index, String type, String category, bool isFullWidth, String customLabel) async {
+  Future<void> updatePhotoMetadata(
+    int index,
+    String type,
+    String category,
+    bool isFullWidth,
+    String customLabel,
+  ) async {
     if (index < _currentPhotos.length) {
       _currentPhotos[index] = _currentPhotos[index].copyWith(
         photoType: type,
@@ -131,7 +139,13 @@ class ReportProvider extends ChangeNotifier {
         final photoId = _currentPhotos[index].id;
         if (photoId != null) {
           try {
-            await SupabaseService.updatePhotoMetadata(photoId, type, category, isFullWidth, customLabel);
+            await SupabaseService.updatePhotoMetadata(
+              photoId,
+              type,
+              category,
+              isFullWidth,
+              customLabel,
+            );
           } catch (_) {}
         }
       }
@@ -158,7 +172,29 @@ class ReportProvider extends ChangeNotifier {
 
   // --- PHOTOS ---
 
-  Future<void> pickPhotosFromGallery({String photoType = 'documentation', String category = 'Draught Survey'}) async {
+  Future<String> _persistImagePath(String sourcePath) async {
+    final docsDir = await getApplicationDocumentsDirectory();
+    final reportId = _currentReport?.id ?? 'unknown_report';
+    final targetDir = Directory('${docsDir.path}/report_media/$reportId');
+    if (!await targetDir.exists()) {
+      await targetDir.create(recursive: true);
+    }
+
+    final sourceFile = File(sourcePath);
+    final extension = sourcePath.contains('.')
+        ? sourcePath.substring(sourcePath.lastIndexOf('.'))
+        : '.jpg';
+    final targetPath =
+        '${targetDir.path}/${DateTime.now().millisecondsSinceEpoch}_${const Uuid().v4()}$extension';
+
+    final copiedFile = await sourceFile.copy(targetPath);
+    return copiedFile.path;
+  }
+
+  Future<void> pickPhotosFromGallery({
+    String photoType = 'documentation',
+    String category = 'Draught Survey',
+  }) async {
     final picker = ImagePicker();
     final images = await picker.pickMultiImage(imageQuality: 85);
 
@@ -170,11 +206,12 @@ class ReportProvider extends ChangeNotifier {
         if (totalPhotos >= maxPhotos) break;
 
         try {
+          final stablePath = await _persistImagePath(image.path);
           ReportPhoto photo;
           if (!_isOffline) {
             photo = await SupabaseService.addPhoto(
               reportId: _currentReport!.id!,
-              localPath: image.path,
+              localPath: stablePath,
               caption: '',
               orderIndex: _currentPhotos.length,
               photoType: photoType,
@@ -185,7 +222,7 @@ class ReportProvider extends ChangeNotifier {
             photo = ReportPhoto(
               id: const Uuid().v4(),
               reportId: _currentReport!.id,
-              localPath: image.path,
+              localPath: stablePath,
               caption: '',
               customLabel: '',
               orderIndex: _currentPhotos.length,
@@ -196,10 +233,11 @@ class ReportProvider extends ChangeNotifier {
           _currentPhotos.add(photo);
         } catch (e) {
           // Fallback to local if Supabase upload fails
+          final stablePath = await _persistImagePath(image.path);
           final photo = ReportPhoto(
             id: const Uuid().v4(),
             reportId: _currentReport!.id,
-            localPath: image.path,
+            localPath: stablePath,
             caption: '',
             customLabel: '',
             orderIndex: _currentPhotos.length,
@@ -216,20 +254,27 @@ class ReportProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> pickPhotoFromCamera({String photoType = 'documentation', String category = 'Draught Survey'}) async {
+  Future<void> pickPhotoFromCamera({
+    String photoType = 'documentation',
+    String category = 'Draught Survey',
+  }) async {
     final picker = ImagePicker();
-    final image = await picker.pickImage(source: ImageSource.camera, imageQuality: 85);
+    final image = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
 
     if (image != null && _currentReport != null) {
       _isLoading = true;
       notifyListeners();
 
       try {
+        final stablePath = await _persistImagePath(image.path);
         ReportPhoto photo;
         if (!_isOffline) {
           photo = await SupabaseService.addPhoto(
             reportId: _currentReport!.id!,
-            localPath: image.path,
+            localPath: stablePath,
             caption: '',
             orderIndex: _currentPhotos.length,
             photoType: photoType,
@@ -239,7 +284,7 @@ class ReportProvider extends ChangeNotifier {
           photo = ReportPhoto(
             id: const Uuid().v4(),
             reportId: _currentReport!.id,
-            localPath: image.path,
+            localPath: stablePath,
             caption: '',
             customLabel: '',
             orderIndex: _currentPhotos.length,
@@ -251,10 +296,11 @@ class ReportProvider extends ChangeNotifier {
         _updateReportPhotos();
       } catch (e) {
         // Fallback to local
+        final stablePath = await _persistImagePath(image.path);
         final photo = ReportPhoto(
           id: const Uuid().v4(),
           reportId: _currentReport!.id,
-          localPath: image.path,
+          localPath: stablePath,
           caption: '',
           customLabel: '',
           orderIndex: _currentPhotos.length,
@@ -283,6 +329,171 @@ class ReportProvider extends ChangeNotifier {
           } catch (_) {}
         }
       }
+    }
+  }
+
+  Future<void> replacePhotoFromGallery(int index) async {
+    if (index >= _currentPhotos.length || _currentReport == null) return;
+
+    final picker = ImagePicker();
+    final image = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+    if (image == null) return;
+
+    await _replacePhotoAt(index, image.path);
+  }
+
+  Future<void> replacePhotoFromCamera(int index) async {
+    if (index >= _currentPhotos.length || _currentReport == null) return;
+
+    final picker = ImagePicker();
+    final image = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (image == null) return;
+
+    await _replacePhotoAt(index, image.path);
+  }
+
+  Future<void> insertPhotoFromGalleryAt(
+    int index, {
+    String photoType = 'documentation',
+    String category = 'Draught Survey',
+  }) async {
+    if (_currentReport == null || totalPhotos >= maxPhotos) return;
+
+    final picker = ImagePicker();
+    final image = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+    if (image == null) return;
+
+    await _insertPhotoAt(
+      index,
+      image.path,
+      photoType: photoType,
+      category: category,
+    );
+  }
+
+  Future<void> insertPhotoFromCameraAt(
+    int index, {
+    String photoType = 'documentation',
+    String category = 'Draught Survey',
+  }) async {
+    if (_currentReport == null || totalPhotos >= maxPhotos) return;
+
+    final picker = ImagePicker();
+    final image = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (image == null) return;
+
+    await _insertPhotoAt(
+      index,
+      image.path,
+      photoType: photoType,
+      category: category,
+    );
+  }
+
+  Future<void> _replacePhotoAt(int index, String sourcePath) async {
+    if (index >= _currentPhotos.length || _currentReport == null) return;
+
+    _isLoading = true;
+    notifyListeners();
+
+    final oldPhoto = _currentPhotos[index];
+
+    try {
+      final stablePath = await _persistImagePath(sourcePath);
+      _currentPhotos[index] = oldPhoto.copyWith(localPath: stablePath);
+      _updateReportPhotos();
+      notifyListeners();
+
+      if (!_isOffline && oldPhoto.id != null) {
+        try {
+          await SupabaseService.updatePhotoLocalPath(oldPhoto.id!, stablePath);
+        } catch (_) {}
+      }
+
+      try {
+        final oldFile = File(oldPhoto.localPath);
+        if (await oldFile.exists()) {
+          await oldFile.delete();
+        }
+      } catch (_) {}
+    } catch (e) {
+      _error = 'Gagal mengganti foto: $e';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _insertPhotoAt(
+    int index,
+    String sourcePath, {
+    required String photoType,
+    required String category,
+  }) async {
+    if (_currentReport == null) return;
+
+    _isLoading = true;
+    notifyListeners();
+
+    final insertIndex = index.clamp(0, _currentPhotos.length);
+
+    try {
+      final stablePath = await _persistImagePath(sourcePath);
+      ReportPhoto photo;
+
+      if (!_isOffline) {
+        photo = await SupabaseService.addPhoto(
+          reportId: _currentReport!.id!,
+          localPath: stablePath,
+          caption: '',
+          orderIndex: insertIndex,
+          photoType: photoType,
+          category: category,
+        );
+      } else {
+        photo = ReportPhoto(
+          id: const Uuid().v4(),
+          reportId: _currentReport!.id,
+          localPath: stablePath,
+          caption: '',
+          customLabel: '',
+          orderIndex: insertIndex,
+          photoType: photoType,
+          category: category,
+        );
+      }
+
+      _currentPhotos.insert(insertIndex, photo);
+
+      for (int i = 0; i < _currentPhotos.length; i++) {
+        _currentPhotos[i] = _currentPhotos[i].copyWith(orderIndex: i);
+      }
+
+      _updateReportPhotos();
+      notifyListeners();
+
+      if (!_isOffline) {
+        try {
+          await SupabaseService.updatePhotoOrder(_currentPhotos);
+        } catch (_) {}
+      }
+    } catch (e) {
+      _error = 'Gagal menambahkan foto: $e';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -317,7 +528,9 @@ class ReportProvider extends ChangeNotifier {
 
   void _updateReportPhotos() {
     if (_currentReport != null) {
-      _currentReport = _currentReport!.copyWith(photos: List.from(_currentPhotos));
+      _currentReport = _currentReport!.copyWith(
+        photos: List.from(_currentPhotos),
+      );
       final idx = _reports.indexWhere((r) => r.id == _currentReport!.id);
       if (idx >= 0) {
         _reports[idx] = _currentReport!;
@@ -335,7 +548,9 @@ class ReportProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final report = _currentReport!.copyWith(photos: List.from(_currentPhotos));
+      final report = _currentReport!.copyWith(
+        photos: List.from(_currentPhotos),
+      );
       _generatedPdf = await PdfGenerator.generateReport(report);
 
       // Update status to completed

@@ -18,12 +18,23 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   final _locationCtrl = TextEditingController();
   final _inspectorCtrl = TextEditingController();
   final _refIdCtrl = TextEditingController();
-  
-  // New Controllers
   final _pemasokCtrl = TextEditingController();
   final _kapalCtrl = TextEditingController();
   final _shipmentCtrl = TextEditingController();
   final _jobNoCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl.text = "Dokumentasi Draught Survey & Kondisi Vessel / Tongkang";
+    _locationCtrl.text = "JETTY PT. BUKIT ASAM";
+    _pemasokCtrl.text = "PT. BUKIT ASAM";
+    _kapalCtrl.text = "TB: SAMUDRA SAKTI / TK: BAHARI SUBUR";
+    _shipmentCtrl.text = "040";
+    _jobNoCtrl.text = "BA pln 3779";
+    _inspectorCtrl.text = "SURVEYOR NAME";
+    _refIdCtrl.text = "REF/BA/2026/04/001";
+  }
 
   DateTime _selectedDate = DateTime.now();
   int _photosPerPage = 8;
